@@ -1,0 +1,438 @@
+<!doctype html>
+<html lang="ur" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Tic-Tac-Toe — کھیل</title>
+<style>
+  :root{
+    --bg:#071129; --card:#0b1624; --muted:#95a3b8; --accent:#06b6d4; --accent2:#7c3aed;
+    --win:#10b981; --lose:#ef4444; --glass: rgba(255,255,255,0.03);
+    --radius:12px; --font: "Noto Sans", "Segoe UI", system-ui, sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0; font-family:var(--font); background:
+    radial-gradient(600px 300px at 10% 10%, rgba(124,58,237,0.06), transparent 8%),
+    var(--bg); color:#eaf2fb; display:flex; align-items:center; justify-content:center; padding:28px;
+  }
+
+  .wrap{
+    width:100%; max-width:820px; background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));
+    border-radius:16px; padding:18px; display:grid; grid-template-columns:1fr 300px; gap:16px;
+    box-shadow: 0 12px 50px rgba(2,6,23,0.6); border:1px solid rgba(255,255,255,0.03);
+  }
+
+  header h1{margin:0; font-size:20px}
+  header p{margin:6px 0 0 0; color:var(--muted); font-size:13px}
+
+  .board-card{
+    background:transparent; padding:14px; border-radius:12px; border:1px solid rgba(255,255,255,0.02);
+  }
+
+  .controls{display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; align-items:center}
+  .chip{padding:7px 10px; border-radius:999px; background:var(--glass); border:1px solid rgba(255,255,255,0.02); cursor:pointer; font-size:13px}
+  .chip.active{background:linear-gradient(90deg, rgba(6,182,212,0.12), rgba(124,58,237,0.06)); border-color:rgba(6,182,212,0.15)}
+
+  .board{
+    display:grid; grid-template-columns: repeat(3, 1fr); gap:10px; margin-top:16px;
+  }
+  .cell{
+    aspect-ratio:1/1; display:grid; place-items:center; font-size:42px; font-weight:800;
+    background:linear-gradient(180deg, rgba(255,255,255,0.01), transparent);
+    border-radius:12px; cursor:pointer; user-select:none; border:1px solid rgba(255,255,255,0.02);
+    transition:transform .12s ease, box-shadow .12s ease, background .12s;
+  }
+  .cell:hover{transform:translateY(-4px); box-shadow:0 8px 30px rgba(2,6,23,0.45)}
+  .cell.disabled{cursor:default; opacity:0.9; transform:none}
+  .cell.x{color:#c7f9ff}
+  .cell.o{color:#ffd8f7}
+  .cell.win{box-shadow:0 6px 22px rgba(16,185,129,0.12); border:1px solid rgba(16,185,129,0.18)}
+  .status{margin-top:12px; font-size:15px; color:var(--muted)}
+
+  .side{
+    padding:12px; border-radius:12px; background:linear-gradient(180deg, rgba(255,255,255,0.01), transparent);
+    border:1px solid rgba(255,255,255,0.02); display:flex; flex-direction:column; gap:12px;
+  }
+  .stat{display:flex; justify-content:space-between; align-items:center; font-size:15px}
+  .muted{color:var(--muted); font-size:13px}
+
+  .buttons{display:flex; gap:8px; margin-top:6px}
+  button.primary{background:linear-gradient(90deg,var(--accent),var(--accent2)); color:white; border:none; padding:8px 12px; border-radius:10px; cursor:pointer}
+  button.ghost{background:transparent; border:1px solid rgba(255,255,255,0.04); color:inherit; padding:8px 10px; border-radius:8px; cursor:pointer}
+
+  .small{font-size:13px; padding:6px 8px}
+  .choose{display:flex; gap:8px; align-items:center}
+
+  .footer{margin-top:8px; color:var(--muted); font-size:13px}
+
+  @media (max-width:880px){
+    .wrap{grid-template-columns:1fr; padding:12px}
+    .side{order:2}
+  }
+</style>
+</head>
+<body>
+  <div class="wrap" role="application" aria-label="TicTacToe Game">
+    <div>
+      <header>
+        <h1>تک-تک-ٹو (Tic-Tac-Toe)</h1>
+        <p>Ek simple game — 2 player ya aap vs computer (AI unbeatable).</p>
+      </header>
+
+      <div class="board-card">
+        <div style="display:flex; justify-content:space-between; align-items:center">
+          <div class="choose">
+            <div class="muted">Mode:</div>
+            <div id="modeLocal" class="chip active">2 کھلاڑی</div>
+            <div id="modeAI" class="chip">Vs کمپیوٹر</div>
+          </div>
+
+          <div style="display:flex; gap:8px; align-items:center">
+            <div class="muted">آپ کی نشان:</div>
+            <div id="pickX" class="chip active">X</div>
+            <div id="pickO" class="chip">O</div>
+          </div>
+        </div>
+
+        <div class="board" id="board" aria-live="polite" style="margin-top:14px">
+          <!-- 9 cells inserted by JS -->
+        </div>
+
+        <div class="status" id="status">نیا گیم — X شروع کرتا ہے</div>
+
+        <div class="controls" style="margin-top:12px">
+          <button class="primary small" id="newBtn">نیا گیم</button>
+          <button class="ghost small" id="resetScore">اسکور ری سیٹ کریں</button>
+          <div style="margin-left:auto" class="muted">Shortcuts: R = ری سیٹ، Z = Undo</div>
+        </div>
+      </div>
+    </div>
+
+    <aside class="side" aria-label="Stats">
+      <div>
+        <div class="stat"><div>Player X</div><div id="scoreX">0</div></div>
+        <div class="stat"><div>Player O</div><div id="scoreO">0</div></div>
+        <div class="stat"><div>Draw</div><div id="scoreD">0</div></div>
+        <div style="border-top:1px dashed rgba(255,255,255,0.02); margin-top:10px; padding-top:10px">
+          <div class="muted">آخری نتیجہ</div>
+          <div id="lastResult" style="font-weight:700; margin-top:6px">—</div>
+        </div>
+      </div>
+
+      <div style="margin-top:8px">
+        <h4 style="margin:0 0 8px 0">Actions</h4>
+        <div class="buttons">
+          <button class="ghost" id="undoBtn">Undo</button>
+          <button class="ghost" id="hintBtn">Hint (AI)</button>
+        </div>
+        <div class="footer muted">Undo sirf last move wapas karega. Hint AI best move batata hai.</div>
+      </div>
+    </aside>
+  </div>
+
+<script>
+(() => {
+  // State
+  const boardEl = document.getElementById('board');
+  const statusEl = document.getElementById('status');
+  const newBtn = document.getElementById('newBtn');
+  const modeLocal = document.getElementById('modeLocal');
+  const modeAI = document.getElementById('modeAI');
+  const pickX = document.getElementById('pickX');
+  const pickO = document.getElementById('pickO');
+  const scoreXEl = document.getElementById('scoreX');
+  const scoreOEl = document.getElementById('scoreO');
+  const scoreDEl = document.getElementById('scoreD');
+  const lastResultEl = document.getElementById('lastResult');
+  const undoBtn = document.getElementById('undoBtn');
+  const hintBtn = document.getElementById('hintBtn');
+  const resetScoreBtn = document.getElementById('resetScore');
+
+  let cells = []; // DOM refs
+  let board = Array(9).fill(null); // 'X' | 'O' | null
+  let currentPlayer = 'X'; // who has turn
+  let humanSymbol = 'X';
+  let mode = 'local'; // 'local' or 'ai'
+  let scores = { X:0, O:0, D:0 };
+  let history = []; // {idx, player}
+  const WIN_LINES = [
+    [0,1,2],[3,4,5],[6,7,8],
+    [0,3,6],[1,4,7],[2,5,8],
+    [0,4,8],[2,4,6]
+  ];
+  const STORAGE_KEY = 'ttt_scores_v1';
+
+  // init DOM cells
+  function createBoard(){
+    boardEl.innerHTML = '';
+    cells = [];
+    for(let i=0;i<9;i++){
+      const div = document.createElement('div');
+      div.className = 'cell';
+      div.dataset.idx = i;
+      div.addEventListener('click', ()=> onCellClick(i));
+      boardEl.appendChild(div);
+      cells.push(div);
+    }
+  }
+
+  // persistence
+  function loadScores(){
+    try{
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if(raw){
+        scores = JSON.parse(raw);
+      }
+    }catch(e){}
+    updateScoresUI();
+  }
+  function saveScores(){
+    try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(scores)); }catch(e){}
+  }
+
+  // UI updates
+  function updateBoardUI(){
+    for(let i=0;i<9;i++){
+      const val = board[i];
+      const el = cells[i];
+      el.textContent = val || '';
+      el.classList.toggle('x', val === 'X');
+      el.classList.toggle('o', val === 'O');
+      el.classList.toggle('disabled', !!val);
+      el.classList.remove('win');
+    }
+  }
+  function updateScoresUI(){
+    scoreXEl.textContent = scores.X;
+    scoreOEl.textContent = scores.O;
+    scoreDEl.textContent = scores.D;
+  }
+  function setStatus(text){
+    statusEl.textContent = text;
+  }
+
+  // Game logic
+  function checkWinner(b){
+    for(const line of WIN_LINES){
+      const [a,b1,c] = line;
+      if(b[a] && b[a] === b[b1] && b[a] === b[c]){
+        return { winner: b[a], line };
+      }
+    }
+    if(b.every(x=>x)) return { winner: 'draw' };
+    return null;
+  }
+
+  function onCellClick(idx){
+    if(board[idx] || isGameOver()) return;
+    makeMove(idx, currentPlayer, true);
+    if(mode === 'ai' && !isGameOver()){
+      // if it's AI's turn after human move... compute
+      if(currentPlayer !== humanSymbol){
+        // already AI turn - nothing
+      } else {
+        // switch and let AI move
+        currentPlayer = other(currentPlayer);
+        setTimeout(()=> {
+          aiMove();
+        }, 220);
+      }
+    }
+  }
+
+  function makeMove(idx, player, recordHistory = true){
+    if(board[idx]) return false;
+    board[idx] = player;
+    if(recordHistory) history.push({idx, player});
+    updateBoardUI();
+    const res = checkWinner(board);
+    if(res){
+      handleGameOver(res);
+    } else {
+      currentPlayer = other(currentPlayer);
+      setStatus(`Turn: ${currentPlayer}`);
+      // if mode AI and AI's turn — auto move
+      if(mode === 'ai' && currentPlayer !== humanSymbol && !isGameOver()){
+        setTimeout(()=> aiMove(), 300);
+      }
+    }
+    return true;
+  }
+
+  function other(p){ return p === 'X' ? 'O' : 'X'; }
+
+  function handleGameOver(result){
+    if(result.winner === 'draw'){
+      setStatus('Match Draw hua — kheltay rahiye!');
+      scores.D += 1;
+      lastResultEl.textContent = 'Draw';
+    } else {
+      // highlight win line
+      for(const idx of result.line){
+        cells[idx].classList.add('win');
+      }
+      setStatus(`Winner: ${result.winner} 🎉`);
+      scores[result.winner] += 1;
+      lastResultEl.textContent = `${result.winner} jeeta`;
+    }
+    updateScoresUI();
+    saveScores();
+  }
+
+  function isGameOver(){
+    return !!checkWinner(board);
+  }
+
+  function resetBoard(starting = 'X'){
+    board = Array(9).fill(null);
+    history = [];
+    currentPlayer = starting;
+    updateBoardUI();
+    setStatus(`نیا گیم — ${currentPlayer} شروع کرتا ہے`);
+  }
+
+  // AI (Minimax) - unbeatable
+  function aiMove(){
+    // If human symbol equals AI symbol? no. AI is other(humanSymbol)
+    const aiSym = other(humanSymbol);
+    // find best move
+    const best = minimax(board.slice(), aiSym, aiSym, 0);
+    if(best && typeof best.idx === 'number'){
+      makeMove(best.idx, aiSym, true);
+    }
+  }
+
+  // Minimax implementation with score and depth (prefer faster wins)
+  function minimax(b, player, aiPlayer, depth){
+    const res = checkWinner(b);
+    if(res){
+      if(res.winner === 'draw') return {score: 0};
+      return { score: (res.winner === aiPlayer) ? 10 - depth : depth - 10 };
+    }
+    let moves = [];
+    for(let i=0;i<9;i++){
+      if(!b[i]){
+        b[i] = player;
+        const next = minimax(b, other(player), aiPlayer, depth+1);
+        moves.push({ idx: i, score: next.score });
+        b[i] = null;
+      }
+    }
+    // choose best for current player
+    if(player === aiPlayer){
+      // maximize
+      let bestMove = moves[0];
+      for(const m of moves) if(m.score > bestMove.score) bestMove = m;
+      return bestMove;
+    } else {
+      // minimize
+      let bestMove = moves[0];
+      for(const m of moves) if(m.score < bestMove.score) bestMove = m;
+      return bestMove;
+    }
+  }
+
+  // Hint - compute best for AI but not play it
+  function hint(){
+    const aiSym = other(humanSymbol);
+    const best = minimax(board.slice(), aiSym, aiSym, 0);
+    if(best && typeof best.idx === 'number'){
+      // flash the cell
+      const el = cells[best.idx];
+      el.classList.add('win');
+      setTimeout(()=> el.classList.remove('win'), 700);
+    } else {
+      alert('Koi hint available nahi.');
+    }
+  }
+
+  // Undo last move
+  function undo(){
+    if(history.length === 0) return;
+    const last = history.pop();
+    board[last.idx] = null;
+    // if AI mode and last was human then also remove AI move (so undo full turn)
+    if(mode === 'ai' && history.length > 0 && history[history.length-1].player !== last.player){
+      const last2 = history.pop();
+      board[last2.idx] = null;
+    }
+    // set currentPlayer appropriately
+    currentPlayer = history.length ? other(history[history.length-1].player) : 'X';
+    updateBoardUI();
+    setStatus(`Undo — Turn: ${currentPlayer}`);
+  }
+
+  // Event bindings
+  newBtn.addEventListener('click', ()=> {
+    const starter = 'X';
+    resetBoard(starter);
+  });
+
+  modeLocal.addEventListener('click', ()=> {
+    mode = 'local';
+    modeLocal.classList.add('active');
+    modeAI.classList.remove('active');
+    resetBoard(humanSymbol === 'X' ? 'X' : 'X'); // X always starts by default
+  });
+  modeAI.addEventListener('click', ()=> {
+    mode = 'ai';
+    modeAI.classList.add('active');
+    modeLocal.classList.remove('active');
+    resetBoard('X');
+    // if human picked O and X starts then AI should move first
+    if(humanSymbol === 'O'){
+      setTimeout(()=> aiMove(), 350);
+    }
+  });
+
+  pickX.addEventListener('click', ()=> {
+    humanSymbol = 'X';
+    pickX.classList.add('active');
+    pickO.classList.remove('active');
+    // reset so human starts as X
+    resetBoard('X');
+  });
+  pickO.addEventListener('click', ()=> {
+    humanSymbol = 'O';
+    pickO.classList.add('active');
+    pickX.classList.remove('active');
+    // reset; X starts and since human is O, AI should play first when mode ai
+    resetBoard('X');
+    if(mode === 'ai'){
+      setTimeout(()=> aiMove(), 350);
+    }
+  });
+
+  undoBtn.addEventListener('click', ()=> undo());
+  hintBtn.addEventListener('click', ()=> hint());
+  resetScoreBtn.addEventListener('click', ()=> {
+    if(confirm('Score clear karna hai?')){
+      scores = { X:0, O:0, D:0 };
+      saveScores(); updateScoresUI();
+    }
+  });
+
+  // Keyboard shortcuts
+  document.addEventListener('keydown', (e)=>{
+    if(e.key === 'r' || e.key === 'R') {
+      if(confirm('Naya game start karein?')) resetBoard('X');
+    }
+    if(e.key === 'z' || e.key === 'Z') undo();
+  });
+
+  // Initial load
+  function init(){
+    createBoard();
+    loadScores();
+    resetBoard('X');
+  }
+  init();
+
+  // Expose for debugging
+  window._ttt = { board, makeMove, resetBoard, scores };
+})();
+</script>
+</body>
+</html>

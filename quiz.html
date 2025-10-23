@@ -1,0 +1,527 @@
+<!doctype html>
+<html lang="ur" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Quiz App — اردو</title>
+  <style>
+    :root{
+      --bg:#0b1220; --card:#071022; --muted:#94a3b8; --accent:#06b6d4;
+      --accent2:#7c3aed; --success:#10b981; --danger:#ef4444; --glass: rgba(255,255,255,0.03);
+      --radius:14px; --maxw:920px; --font:"Noto Sans", "Segoe UI", sans-serif;
+    }
+    *{box-sizing:border-box}
+    body{
+      margin:0; min-height:100vh; font-family:var(--font); background:linear-gradient(180deg,#041027 0%, #081026 100%);
+      color:#e6eef8; display:flex; align-items:center; justify-content:center; padding:28px;
+    }
+    .wrap{
+      width:100%; max-width:var(--maxw);
+      background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));
+      border-radius:var(--radius); padding:20px; box-shadow:0 10px 40px rgba(2,6,23,0.6);
+      border:1px solid rgba(255,255,255,0.03);
+      display:grid; grid-template-columns: 1fr 300px; gap:18px;
+    }
+    header h1{margin:0; font-size:20px}
+    header p{margin:4px 0 0 0; color:var(--muted); font-size:13px}
+
+    .main{min-width:0}
+    .meta{display:flex; gap:8px; align-items:center; margin-top:12px; flex-wrap:wrap}
+    .chip{background:var(--glass); padding:6px 10px; border-radius:999px; font-size:13px; cursor:pointer; border:1px solid rgba(255,255,255,0.02)}
+    .chip.active{background:linear-gradient(90deg, rgba(6,182,212,0.12), rgba(124,58,237,0.06)); border-color:rgba(6,182,212,0.16)}
+
+    .card{
+      margin-top:14px; background:transparent; padding:14px; border-radius:10px;
+      border:1px solid rgba(255,255,255,0.02);
+    }
+    .progress{
+      height:10px; background:rgba(255,255,255,0.03); border-radius:999px; overflow:hidden; margin-top:8px;
+    }
+    .progress > i{display:block; height:100%; width:0%; background:linear-gradient(90deg,var(--accent),var(--accent2)); transition:width .35s ease}
+
+    .question{
+      margin-top:8px; font-size:18px; line-height:1.3; min-height:68px;
+    }
+    .options{display:flex; flex-direction:column; gap:8px; margin-top:12px}
+    .opt{
+      padding:12px; border-radius:10px; background:rgba(255,255,255,0.02); cursor:pointer; border:1px solid rgba(255,255,255,0.02);
+      text-align:right; direction:rtl;
+    }
+    .opt:hover{transform:translateY(-2px)}
+    .opt.correct{background:linear-gradient(90deg, rgba(16,185,129,0.12), rgba(6,182,212,0.02)); border-color:rgba(16,185,129,0.15)}
+    .opt.wrong{background:linear-gradient(90deg, rgba(239,68,68,0.08), rgba(255,255,255,0.01)); border-color:rgba(239,68,68,0.12); opacity:0.95}
+
+    .rightcol{padding:12px; border-radius:10px; background:linear-gradient(180deg, rgba(255,255,255,0.01), transparent); border:1px solid rgba(255,255,255,0.02)}
+    .stat{display:flex; justify-content:space-between; margin-bottom:8px; align-items:center}
+    .muted{color:var(--muted); font-size:13px}
+
+    .controls{display:flex; gap:8px; margin-top:12px; align-items:center; flex-wrap:wrap}
+    button.primary{background:linear-gradient(90deg,var(--accent),var(--accent2)); border:none; padding:10px 14px; border-radius:10px; color:white; cursor:pointer}
+    button.ghost{background:transparent; border:1px solid rgba(255,255,255,0.04); padding:8px 10px; border-radius:8px; color:inherit; cursor:pointer}
+
+    .footer{margin-top:12px; color:var(--muted); font-size:13px}
+    .review-list{display:flex; flex-direction:column; gap:8px; margin-top:8px}
+    .rev{padding:8px; border-radius:8px; background:rgba(255,255,255,0.01); border:1px solid rgba(255,255,255,0.02); font-size:14px}
+
+    @media (max-width:920px){
+      .wrap{grid-template-columns:1fr; padding:16px}
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap" role="application" aria-label="Quiz App">
+    <div class="main">
+      <header>
+        <h1>Quiz App — Tayyari shuru</h1>
+        <p>Multiple-choice quiz — jawab dein, score dekhein, aur review karein.</p>
+      </header>
+
+      <div class="meta">
+        <div class="chip" id="shuffleBtn">سوال shuffle کریں</div>
+        <div class="chip" id="timerToggle">ٹائمر: بند</div>
+        <div style="margin-left:auto" class="muted">موڈ: <strong id="modeLabel">عام</strong></div>
+      </div>
+
+      <div class="card" id="quizCard" aria-live="polite">
+        <div style="display:flex; justify-content:space-between; align-items:center">
+          <div class="muted">سوال <span id="qIndex">0</span> / <span id="qTotal">0</span></div>
+          <div class="muted">وقت بچا: <strong id="timeLeft">--</strong></div>
+        </div>
+
+        <div class="progress" aria-hidden="true" title="Progress"><i id="progBar"></i></div>
+
+        <div class="question" id="questionText">Start karne ke liye 'شروع کریں' dabayein.</div>
+
+        <div class="options" id="options"></div>
+
+        <div style="display:flex; gap:8px; margin-top:12px; justify-content:space-between; align-items:center">
+          <div class="muted">آپ کا اسکور: <strong id="score">0</strong></div>
+          <div>
+            <button class="ghost" id="prevBtn">پچھلا</button>
+            <button class="ghost" id="nextBtn">اگلا</button>
+            <button class="primary" id="startBtn">شروع کریں</button>
+          </div>
+        </div>
+
+        <div class="footer">
+          جب آپ کسی جواب پر کلک کریں گے تو فوراً صحیح/غلط دکھائی دے گا۔ آخر میں ریویو ممکن ہے۔
+        </div>
+      </div>
+    </div>
+
+    <aside class="rightcol" aria-label="Stats and review">
+      <div>
+        <div class="stat"><div>کل سوال</div><div id="statTotal">0</div></div>
+        <div class="stat"><div>صحیح</div><div id="statCorrect">0</div></div>
+        <div class="stat"><div>غلط</div><div id="statWrong">0</div></div>
+        <div class="stat"><div>فیصد</div><div id="statPercent">0%</div></div>
+        <div style="border-top:1px dashed rgba(255,255,255,0.02); margin-top:10px; padding-top:10px;">
+          <div class="muted">High score (local)</div>
+          <div style="font-weight:700; margin-top:6px" id="highScore">—</div>
+        </div>
+      </div>
+
+      <div style="margin-top:12px">
+        <h4 style="margin:0 0 8px 0">ریویو / اختیارات</h4>
+        <div class="controls">
+          <button class="ghost" id="reviewBtn">جوابات ریویو کریں</button>
+          <button class="ghost" id="resetBtn">ری سیٹ اسکور</button>
+          <button class="ghost" id="exportBtn">Export JSON</button>
+        </div>
+        <div class="muted" style="margin-top:8px; font-size:13px">Export/Import se aap questions save/import کر سکتے ہیں.</div>
+      </div>
+
+      <div id="reviewArea" style="margin-top:12px; display:none">
+        <h4 style="margin:0 0 8px 0">ریویو</h4>
+        <div class="review-list" id="reviewList"></div>
+      </div>
+    </aside>
+  </div>
+
+<script>
+(() => {
+  // Sample questions (you can edit / replace)
+  const SAMPLE = [
+    {
+      id:1,
+      q: "HTML ka matlab kya hai?",
+      options: ["HyperText Markup Language","HighText Machine Language","Hyperlink and Text Markup","Home Tool Markup"],
+      answer: 0,
+      explain: "HTML = HyperText Markup Language — web pages ka structure dene ke liye."
+    },
+    {
+      id:2,
+      q: "CSS se hum kya control karte hain?",
+      options: ["Page structure","Page style (layout, colors)","Server operations","Database"],
+      answer: 1,
+      explain: "CSS styling ke liye hota hai — colors, layout, spacing waghera."
+    },
+    {
+      id:3,
+      q: "JavaScript ka primary use kya hai?",
+      options: ["Static page creation","Client-side interactivity","Database management","Image editing"],
+      answer: 1,
+      explain: "JavaScript browser mein interactive behavior add karta hai."
+    },
+    {
+      id:4,
+      q: "CSS mein 'flex' kya provide karta hai?",
+      options: ["Responsive images","Flexible box layout","Font handling","Server-side rendering"],
+      answer: 1,
+      explain: "Flexbox elements ko row/column mein arrange karne ka powerful tariqa hai."
+    },
+    {
+      id:5,
+      q: "HTTP ka full form kya hai?",
+      options: ["HyperText Transfer Protocol","Hyperlink Transfer Protocol","High Transfer Text Protocol","Hyper Tool Transfer Protocol"],
+      answer: 0,
+      explain: "HTTP = HyperText Transfer Protocol — web requests ka protocol."
+    },
+    {
+      id:6,
+      q: "LocalStorage browser mein kya store karta hai?",
+      options: ["Temporary session only","Persistent key-value strings","Encrypted database","Server files"],
+      answer: 1,
+      explain: "localStorage key-value strings local device mein persist karte hain."
+    },
+    {
+      id:7,
+      q: "React ek ___ hai?",
+      options: ["Programming language","JavaScript library","Database","Web server"],
+      answer: 1,
+      explain: "React ek JS library hai UI banane ke liye."
+    },
+    {
+      id:8,
+      q: "Accessibility (a11y) kyun zaroori hai?",
+      options: ["Faster loading","Sab log use kar saken","Bigger fonts","Better colors"],
+      answer: 1,
+      explain: "Accessibility ensures everyone, including disabled users, app use kar sake."
+    },
+    {
+      id:9,
+      q: "Responsive design ka matlab?",
+      options: ["Sirf mobile layout","Layout jo devices ke mutabiq adjust hota ho","Only desktop site","Faster animations"],
+      answer: 1,
+      explain: "Responsive design layout ko screen size ke mutabiq change karta hai."
+    },
+    {
+      id:10,
+      q: "Which tag is used for JavaScript?",
+      options: ["<script>","<js>","<code>","<javascript>"],
+      answer: 0,
+      explain: "<script> tag se JS include ya likhi jati hai."
+    }
+  ];
+
+  // DOM
+  const qIndexEl = document.getElementById('qIndex');
+  const qTotalEl = document.getElementById('qTotal');
+  const questionText = document.getElementById('questionText');
+  const optionsEl = document.getElementById('options');
+  const scoreEl = document.getElementById('score');
+  const statTotal = document.getElementById('statTotal');
+  const statCorrect = document.getElementById('statCorrect');
+  const statWrong = document.getElementById('statWrong');
+  const statPercent = document.getElementById('statPercent');
+  const progBar = document.getElementById('progBar');
+  const startBtn = document.getElementById('startBtn');
+  const prevBtn = document.getElementById('prevBtn');
+  const nextBtn = document.getElementById('nextBtn');
+  const shuffleBtn = document.getElementById('shuffleBtn');
+  const timerToggle = document.getElementById('timerToggle');
+  const timeLeft = document.getElementById('timeLeft');
+  const modeLabel = document.getElementById('modeLabel');
+  const reviewBtn = document.getElementById('reviewBtn');
+  const reviewArea = document.getElementById('reviewArea');
+  const reviewList = document.getElementById('reviewList');
+  const resetBtn = document.getElementById('resetBtn');
+  const exportBtn = document.getElementById('exportBtn');
+  const highScoreEl = document.getElementById('highScore');
+
+  // State
+  let questions = JSON.parse(JSON.stringify(SAMPLE)); // clone
+  let currentIndex = 0;
+  let score = 0;
+  let answers = []; // {qid, selectedIndex, correct}
+  let timerEnabled = false;
+  let perQuestionTime = 25; // seconds
+  let remaining = perQuestionTime;
+  let timerInterval = null;
+  let quizActive = false;
+  let highScoreKey = 'quiz_highscore_v1';
+
+  // Helpers
+  function shuffleArray(a){
+    for(let i=a.length-1;i>0;i--){
+      const j=Math.floor(Math.random()*(i+1));
+      [a[i],a[j]]=[a[j],a[i]];
+    }
+  }
+
+  function loadHighScore(){
+    const raw = localStorage.getItem(highScoreKey);
+    if(!raw) return null;
+    try{ return JSON.parse(raw); }catch(e){ return null; }
+  }
+  function saveHighScore(obj){
+    localStorage.setItem(highScoreKey, JSON.stringify(obj));
+  }
+  function updateHighScoreDisplay(){
+    const hs = loadHighScore();
+    if(!hs){ highScoreEl.textContent = '—'; return; }
+    highScoreEl.textContent = `${hs.score} / ${hs.total} (${Math.round(hs.percent)}%)`;
+  }
+
+  // Render
+  function renderQuestion(){
+    const q = questions[currentIndex];
+    qIndexEl.textContent = currentIndex+1;
+    qTotalEl.textContent = questions.length;
+    questionText.textContent = q.q;
+    optionsEl.innerHTML = '';
+    q.options.forEach((opt, idx) => {
+      const el = document.createElement('div');
+      el.className = 'opt';
+      el.tabIndex = 0;
+      el.dataset.idx = idx;
+      el.innerHTML = opt;
+      el.addEventListener('click', ()=> selectOption(idx));
+      el.addEventListener('keydown', (e)=> { if(e.key==='Enter') selectOption(idx); });
+      optionsEl.appendChild(el);
+    });
+
+    // highlight if already answered
+    const existing = answers.find(a=>a.qid === q.id);
+    if(existing){
+      markAnswered(existing.selectedIndex, existing.correct);
+    }
+    updateProgress();
+    updateStats();
+    updateTimerDisplay();
+  }
+
+  function updateProgress(){
+    const perc = Math.round(((currentIndex)/questions.length)*100);
+    progBar.style.width = perc + '%';
+  }
+
+  function selectOption(idx){
+    if(!quizActive) return;
+    const q = questions[currentIndex];
+    // prevent re-answer
+    if(answers.find(a=>a.qid===q.id)) return;
+    const correctIndex = q.answer;
+    const isCorrect = idx === correctIndex;
+    answers.push({ qid: q.id, selectedIndex: idx, correct: isCorrect, question: q });
+    if(isCorrect) score++;
+    markAnswered(idx, isCorrect);
+    updateStats();
+    // stop timer for this question
+    stopTimer();
+    // show explanation
+    showExplanation(q);
+    // auto advance after short delay
+    setTimeout(()=> {
+      if(currentIndex < questions.length -1) { currentIndex++; renderQuestion(); startTimerIfEnabled(); }
+      else finishQuiz();
+    }, 900);
+  }
+
+  function markAnswered(selectedIdx, isCorrect){
+    const optEls = [...optionsEl.children];
+    optEls.forEach((el, i) => {
+      el.classList.remove('correct','wrong');
+      const q = questions[currentIndex];
+      if(i === q.answer) el.classList.add('correct');
+      if(i === selectedIdx && !isCorrect) el.classList.add('wrong');
+      // disable pointer
+      el.style.pointerEvents = 'none';
+    });
+  }
+
+  function showExplanation(q){
+    const expl = document.createElement('div');
+    expl.className = 'muted';
+    expl.style.marginTop = '10px';
+    expl.textContent = q.explain || 'No explanation provided.';
+    // remove old explanation
+    const old = document.getElementById('explain');
+    if(old) old.remove();
+    expl.id = 'explain';
+    document.getElementById('quizCard').appendChild(expl);
+  }
+
+  function updateStats(){
+    statTotal.textContent = questions.length;
+    statCorrect.textContent = score;
+    statWrong.textContent = answers.length - score;
+    const percent = questions.length ? (score / questions.length) * 100 : 0;
+    statPercent.textContent = Math.round(percent) + '%';
+    scoreEl.textContent = score;
+  }
+
+  // Quiz flow
+  function startQuiz(){
+    // reset
+    score = 0; answers = []; currentIndex = 0;
+    quizActive = true;
+    document.getElementById('explain')?.remove();
+    renderQuestion();
+    startBtn.textContent = 'چل رہا ہے…';
+    startBtn.disabled = true;
+    prevBtn.disabled = false; nextBtn.disabled = false;
+    startTimerIfEnabled();
+  }
+
+  function finishQuiz(){
+    quizActive = false;
+    stopTimer();
+    startBtn.textContent = 'دوبارہ شروع کریں';
+    startBtn.disabled = false;
+    prevBtn.disabled = true; nextBtn.disabled = true;
+    // show final
+    const percent = questions.length ? (score / questions.length) * 100 : 0;
+    questionText.textContent = `ختم! آپ نے ${score} صحیح جوابات دیے — ${Math.round(percent)}%`;
+    progBar.style.width = '100%';
+    // save high score if better
+    const old = loadHighScore();
+    const obj = {score, total: questions.length, percent: Math.round(percent), timestamp: Date.now()};
+    if(!old || obj.percent > old.percent){
+      saveHighScore(obj);
+      alert('نیا High Score! مبارک ہو 🎉');
+    }
+    updateHighScoreDisplay();
+  }
+
+  function prevQuestion(){
+    if(currentIndex <=0) return;
+    currentIndex--;
+    renderQuestion();
+  }
+  function nextQuestion(){
+    if(currentIndex >= questions.length-1) return;
+    currentIndex++;
+    renderQuestion();
+  }
+
+  // Timer
+  function startTimerIfEnabled(){
+    if(!timerEnabled) return;
+    remaining = perQuestionTime;
+    updateTimerDisplay();
+    stopTimer();
+    timerInterval = setInterval(()=>{
+      remaining--;
+      updateTimerDisplay();
+      if(remaining <=0){
+        // mark as wrong and move on
+        autoMarkTimeout();
+      }
+    }, 1000);
+  }
+  function stopTimer(){ if(timerInterval) { clearInterval(timerInterval); timerInterval = null; } }
+  function updateTimerDisplay(){ timeLeft.textContent = timerEnabled ? remaining + 's' : '--'; }
+  function autoMarkTimeout(){
+    stopTimer();
+    const q = questions[currentIndex];
+    // if not already answered, push wrong
+    if(!answers.find(a=>a.qid===q.id)){
+      answers.push({ qid: q.id, selectedIndex: null, correct: false, question: q });
+      markAnswered(-1, false);
+      showExplanation(q);
+    }
+    setTimeout(()=> {
+      if(currentIndex < questions.length -1){ currentIndex++; renderQuestion(); startTimerIfEnabled(); }
+      else finishQuiz();
+    }, 800);
+  }
+
+  // Controls
+  startBtn.addEventListener('click', ()=> {
+    // if already active, restart
+    if(quizActive){
+      if(confirm('Quiz restart karna hai?')) startQuiz();
+      return;
+    }
+    startQuiz();
+  });
+  prevBtn.addEventListener('click', prevQuestion);
+  nextBtn.addEventListener('click', nextQuestion);
+
+  shuffleBtn.addEventListener('click', ()=> {
+    shuffleArray(questions);
+    shuffleBtn.classList.toggle('active');
+    if(shuffleBtn.classList.contains('active')) shuffleBtn.textContent = 'Shuffle ON'; else shuffleBtn.textContent = 'سوال shuffle کریں';
+    // restart if active
+    if(quizActive) { if(confirm('Shuffle apply karna hai? Quiz restart hoga.')) startQuiz(); }
+    renderQuestion();
+  });
+
+  timerToggle.addEventListener('click', ()=> {
+    timerEnabled = !timerEnabled;
+    timerToggle.classList.toggle('active', timerEnabled);
+    timerToggle.textContent = timerEnabled ? 'ٹائمر: آن' : 'ٹائمر: بند';
+    modeLabel.textContent = timerEnabled ? 'Time Trial' : 'عام';
+    if(quizActive){
+      stopTimer();
+      startTimerIfEnabled();
+    }
+  });
+
+  reviewBtn.addEventListener('click', ()=> {
+    if(answers.length === 0){ alert('Koi jawab maujood nahin — quiz karke dekhein.'); return; }
+    reviewArea.style.display = reviewArea.style.display === 'none' ? 'block' : 'none';
+    reviewList.innerHTML = '';
+    for(const a of answers){
+      const div = document.createElement('div'); div.className='rev';
+      const q = a.question;
+      const correctText = q.options[q.answer];
+      const selectedText = a.selectedIndex === null ? '(کسی نے جواب نہیں دیا)' : q.options[a.selectedIndex];
+      div.innerHTML = `<div style="font-weight:700">${q.q}</div>
+        <div class="muted" style="margin-top:6px">آپ نے: ${selectedText}</div>
+        <div class="muted">صحیح: ${correctText}</div>
+        <div class="muted" style="margin-top:6px">${q.explain || ''}</div>`;
+      reviewList.appendChild(div);
+    }
+  });
+
+  resetBtn.addEventListener('click', ()=>{
+    if(confirm('High score clear karna hai?')) { localStorage.removeItem(highScoreKey); updateHighScoreDisplay(); alert('High score clear hogaya.');}
+  });
+
+  exportBtn.addEventListener('click', ()=>{
+    const blob = new Blob([JSON.stringify(questions, null, 2)], {type:'application/json'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href=url; a.download = 'quiz_questions.json'; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+  });
+
+  // keyboard shortcuts
+  document.addEventListener('keydown', (e)=>{
+    if(e.key === 'ArrowLeft') prevQuestion();
+    if(e.key === 'ArrowRight') nextQuestion();
+    if((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'r'){ // ctrl/cmd + r to restart
+      e.preventDefault();
+      if(confirm('Quiz dobara se shuru karein?')) startQuiz();
+    }
+  });
+
+  // initial
+  function init(){
+    statTotal.textContent = questions.length;
+    qTotalEl.textContent = questions.length;
+    qIndexEl.textContent = 0;
+    updateStats();
+    updateHighScoreDisplay();
+    renderQuestion();
+  }
+  init();
+
+  // expose some methods for debugging in console (optional)
+  window._quiz = {
+    questions, startQuiz, finishQuiz, answers, resetHighScore: ()=>{ localStorage.removeItem(highScoreKey); updateHighScoreDisplay(); }
+  };
+})();
+</script>
+</body>
+</html>

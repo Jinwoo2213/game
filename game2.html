@@ -1,0 +1,624 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>IGI-style Demo (Browser FPS)</title>
+<style>
+  :root{--bg:#071022;--panel:rgba(255,255,255,0.04);--accent:#06b6d4}
+  html,body{height:100%;margin:0;background:linear-gradient(180deg,#071129,#021018);color:#e6eef8;font-family:Inter,system-ui,-apple-system}
+  #wrap{display:flex;flex-direction:column;height:100vh;gap:8px;padding:12px}
+  header{display:flex;justify-content:space-between;align-items:center;gap:12px}
+  header h1{margin:0;font-size:18px}
+  .game-area{flex:1;display:flex;gap:12px;align-items:stretch}
+  #viewport{flex:1;background:#000;border-radius:8px;overflow:hidden;position:relative;box-shadow:0 8px 40px rgba(0,0,0,0.6)}
+  canvas{display:block;width:100%;height:100%}
+  .hud{width:320px;min-width:240px;background:var(--panel);border-radius:8px;padding:12px}
+  .muted{color:#9fb0c8;font-size:13px}
+  .stat{display:flex;justify-content:space-between;margin:6px 0}
+  .btn{background:linear-gradient(90deg,var(--accent),#7c3aed);border:none;color:white;padding:8px 10px;border-radius:8px;cursor:pointer}
+  .small{font-size:13px}
+  .minimap{background:#05111a;border-radius:6px;padding:6px;margin-top:8px}
+  .controls{margin-top:10px;display:flex;gap:8px;flex-wrap:wrap}
+  .footer{font-size:12px;color:#9fb0c8;margin-top:10px}
+  .centerOverlay{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);color:#fff;text-align:center;pointer-events:none}
+</style>
+</head>
+<body>
+  <div id="wrap">
+    <header>
+      <h1>IGI-style Demo — Lightweight Browser FPS</h1>
+      <div class="muted small">WASD to move — Mouse to look — Click to shoot — R to restart — E to interact</div>
+    </header>
+
+    <div class="game-area">
+      <div id="viewport">
+        <canvas id="view"></canvas>
+        <div class="centerOverlay" id="overlay"><div id="overlayText">Click to engage (pointer lock)</div></div>
+      </div>
+
+      <aside class="hud">
+        <div class="stat"><div>Health</div><div id="hp">100</div></div>
+        <div class="stat"><div>Ammo</div><div id="ammo">30</div></div>
+        <div class="stat"><div>Score</div><div id="score">0</div></div>
+        <div class="stat"><div>Enemies</div><div id="enemies">0</div></div>
+
+        <div class="minimap" id="minimap" style="height:260px"></div>
+
+        <div class="controls">
+          <button class="btn" id="btnStart">Start</button>
+          <button id="btnRestart" class="btn" style="background:#ef4444">Restart (R)</button>
+        </div>
+
+        <div class="footer">
+          Tip: Try to sneak behind enemies — they have vision cones. Shoot only when safe (ammo limited).
+        </div>
+      </aside>
+    </div>
+  </div>
+
+<script>
+/*
+IGI-style lightweight demo
+- Raycast 3D renderer (raycasting like classic FPS) for walls
+- Sprites for enemies using billboard projection
+- Simple AI: patrol -> investigate -> chase when player seen
+- PointerLock for mouse look
+- Controls: WASD, Shift (sprint), Ctrl (crouch), E interact, Click shoot, R restart
+*/
+
+// ======= Setup =======
+const canvas = document.getElementById('view');
+const ctx = canvas.getContext('2d');
+let DPR = Math.max(1, window.devicePixelRatio || 1);
+function resize() {
+  const rect = canvas.getBoundingClientRect();
+  canvas.width = Math.round(rect.width * DPR);
+  canvas.height = Math.round(rect.height * DPR);
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+}
+window.addEventListener('resize', resize);
+
+// UI refs
+const hpEl = document.getElementById('hp');
+const ammoEl = document.getElementById('ammo');
+const scoreEl = document.getElementById('score');
+const enemiesEl = document.getElementById('enemies');
+const overlayText = document.getElementById('overlayText');
+const minimapDiv = document.getElementById('minimap');
+
+// ======= Map (grid) =======
+// 0 = empty, 1 = wall, 2 = door (closed), 3 = open door
+const MAP = [
+  [1,1,1,1,1,1,1,1,1,1,1,1],
+  [1,0,0,0,0,0,0,0,0,0,2,1],
+  [1,0,1,0,1,0,1,0,1,0,0,1],
+  [1,0,1,0,1,0,1,0,1,0,0,1],
+  [1,0,0,0,0,0,0,0,1,0,0,1],
+  [1,0,1,1,1,0,1,0,1,0,0,1],
+  [1,0,0,0,0,0,1,0,0,0,0,1],
+  [1,0,1,0,1,0,1,1,1,0,0,1],
+  [1,0,0,0,0,0,0,0,0,3,0,1],
+  [1,1,1,1,1,1,1,1,1,1,1,1],
+];
+// tile size in world units (meters-ish)
+const TILE = 64;
+const MAP_W = MAP[0].length;
+const MAP_H = MAP.length;
+
+// ======= Player =======
+let player = {
+  x: TILE * 2.5,
+  y: TILE * 7.5,
+  angle: -Math.PI/2 + 0.2, // facing up-ish
+  height: 20,
+  speed: 0,
+  walkSpeed: 120, // units/sec
+  sprintMult: 1.5,
+  crouchMult: 0.6,
+  radius: 10
+};
+let keys = {};
+let pointerLocked = false;
+
+// pointer lock & mouse look
+canvas.addEventListener('click', () => {
+  if(!pointerLocked){
+    canvas.requestPointerLock?.();
+  }
+});
+document.addEventListener('pointerlockchange', ()=> {
+  pointerLocked = document.pointerLockElement === canvas;
+  overlayText.style.display = pointerLocked ? 'none' : 'block';
+});
+
+// mouse movement
+document.addEventListener('mousemove', (e)=>{
+  if(!pointerLocked) return;
+  // sensitivity
+  player.angle += e.movementX * 0.002;
+  player.angle = normalizeAngle(player.angle);
+});
+
+// ======= Weapons / state =======
+let ammo = 30;
+let hp = 100;
+let score = 0;
+let enemiesCount = 0;
+
+function updateUI(){
+  hpEl.textContent = Math.max(0, Math.round(hp));
+  ammoEl.textContent = ammo;
+  scoreEl.textContent = score;
+  enemiesEl.textContent = enemiesCount;
+}
+
+// ======= Raycaster config =======
+const FOV = Math.PI/3; // 60deg
+const RAY_COUNT = 200;   // reduce for performance
+// render distances
+const MAX_RENDER_DIST = 1000;
+
+// ======= Enemies (simple sprites) =======
+class Enemy {
+  constructor(x, y){
+    this.x = x;
+    this.y = y;
+    this.health = 50;
+    this.state = 'patrol'; // patrol / alert / chase
+    this.patrolPoints = this.makePatrol();
+    this.patrolIndex = 0;
+    this.speed = 40 + Math.random()*20;
+    this.viewAngle = Math.PI/3; // 60deg vision
+    this.viewDist = 300 + Math.random()*150;
+    this.lastSeen = 0;
+  }
+  makePatrol(){
+    // small patrol around spawn
+    const pts = [];
+    pts.push([this.x, this.y]);
+    for(let i=0;i<3;i++){
+      pts.push([this.x + (Math.random()-0.5)*TILE*3, this.y + (Math.random()-0.5)*TILE*3]);
+    }
+    return pts;
+  }
+  update(dt){
+    // basic AI: if sees player -> chase
+    const dx = player.x - this.x, dy = player.y - this.y;
+    const dist = Math.hypot(dx,dy);
+    const angToPlayer = Math.atan2(dy,dx);
+    const angDiff = smallestAngleDiff(this.facing||0, angToPlayer);
+    // line of sight test: raycast to player (no walls)
+    const sees = (Math.abs(angDiff) < this.viewAngle/2) && dist < this.viewDist && !rayCastWall(this.x,this.y,player.x,player.y);
+    if(sees){
+      this.state = 'chase';
+      this.lastSeen = performance.now();
+    } else {
+      // if recently saw, stay alert for a bit
+      if(performance.now() - this.lastSeen < 3000) this.state = 'alert';
+      else this.state = 'patrol';
+    }
+
+    if(this.state === 'patrol'){
+      // move towards current patrol point
+      const [tx,ty] = this.patrolPoints[this.patrolIndex];
+      const pdx = tx - this.x, pdy = ty - this.y;
+      const pd = Math.hypot(pdx,pdy);
+      if(pd < 6) this.patrolIndex = (this.patrolIndex+1)%this.patrolPoints.length;
+      else {
+        const vx = (pdx/pd) * this.speed * (dt/1000);
+        const vy = (pdy/pd) * this.speed * (dt/1000);
+        if(!collideWithWalls(this.x+vx, this.y+vy, 6)){
+          this.x += vx; this.y += vy;
+        }
+        this.facing = Math.atan2(pdy,pdx);
+      }
+    } else if(this.state === 'chase' || this.state === 'alert'){
+      // move toward player if close enough
+      const vx = (dx/dist) * this.speed * (dt/1000) * (this.state==='chase'?1.1:0.6);
+      const vy = (dy/dist) * this.speed * (dt/1000) * (this.state==='chase'?1.1:0.6);
+      if(!collideWithWalls(this.x+vx, this.y+vy, 10)){
+        this.x += vx; this.y += vy;
+      }
+      this.facing = angToPlayer;
+      // if close enough and chase, do damage occasionally
+      if(this.state === 'chase' && dist < 40){
+        // melee damage
+        if(performance.now() - (this.lastAttack || 0) > 800){
+          hp -= 8;
+          this.lastAttack = performance.now();
+        }
+      }
+    }
+  }
+}
+
+// simple enemy list
+let enemies = [];
+
+// ======= Utility functions =======
+function normalizeAngle(a){
+  a = (a + Math.PI*4) % (Math.PI*2);
+  if(a < -Math.PI) a += Math.PI*2;
+  if(a > Math.PI) a -= Math.PI*2;
+  return a;
+}
+function smallestAngleDiff(a,b){
+  let d = normalizeAngle(b - a);
+  if(d > Math.PI) d -= Math.PI*2;
+  return d;
+}
+
+// world -> grid helpers
+function isWallAtWorld(x,y){
+  const gx = Math.floor(x / TILE), gy = Math.floor(y / TILE);
+  if(gx < 0 || gx >= MAP_W || gy < 0 || gy >= MAP_H) return true;
+  return MAP[gy][gx] === 1;
+}
+function collideWithWalls(x,y,radius){
+  // circle vs grid walls simple check
+  const check = [
+    [0,0],[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,-1]
+  ];
+  for(const [dx,dy] of check){
+    const gx = Math.floor(x / TILE) + dx;
+    const gy = Math.floor(y / TILE) + dy;
+    if(gx < 0 || gx >= MAP_W || gy < 0 || gy >= MAP_H) return true;
+    if(MAP[gy][gx] === 1){
+      // compute nearest point
+      const rx = Math.max(gx*TILE, Math.min(x, (gx+1)*TILE));
+      const ry = Math.max(gy*TILE, Math.min(y, (gy+1)*TILE));
+      const dist = Math.hypot(x-rx, y-ry);
+      if(dist < radius + 2) return true;
+    }
+  }
+  return false;
+}
+
+// raycast to test LOS ignoring doors (doors currently treated as passable)
+function rayCastWall(x0,y0,x1,y1){
+  // DDA grid traversal
+  let dx = x1 - x0, dy = y1 - y0;
+  const steps = Math.ceil(Math.hypot(dx,dy) / 4);
+  for(let i=1;i<=steps;i++){
+    const t = i/steps;
+    const x = x0 + dx*t, y = y0 + dy*t;
+    if(isWallAtWorld(x,y)) return true;
+  }
+  return false;
+}
+
+// ======= Raycasting rendering =======
+function renderScene(){
+  // clear
+  const W = canvas.clientWidth, H = canvas.clientHeight;
+  ctx.fillStyle = '#102028';
+  ctx.fillRect(0,0,W,H/2); // sky-ish
+  ctx.fillStyle = '#080a0c';
+  ctx.fillRect(0,H/2,W,H/2); // ground-ish
+
+  // draw floor/ceiling gradient effect (simple)
+  // cast rays
+  const halfH = H/2;
+  for(let col=0; col<RAY_COUNT; col++){
+    const rayScreenPos = (col / RAY_COUNT) - 0.5;
+    const rayAngle = player.angle + rayScreenPos * FOV;
+    // step along ray
+    let dist = 0;
+    let hit = null;
+    const step = 6;
+    while(dist < MAX_RENDER_DIST){
+      dist += step;
+      const rx = player.x + Math.cos(rayAngle)*dist;
+      const ry = player.y + Math.sin(rayAngle)*dist;
+      if(isWallAtWorld(rx,ry)){
+        hit = {x:rx,y:ry,dist:dist};
+        break;
+      }
+    }
+    if(hit){
+      // simple distance-based shading
+      const h = Math.min(H, (TILE*H)/(hit.dist * Math.cos(rayAngle - player.angle)));
+      const x = Math.floor((col / RAY_COUNT) * W);
+      const shade = Math.max(0, 1 - (hit.dist / 800));
+      const color = shadeToColor(shade);
+      ctx.fillStyle = color;
+      // draw vertical slice
+      ctx.fillRect(x, halfH - h/2, Math.ceil(W/RAY_COUNT)+1, h);
+      // simple darkening for far slices
+    } else {
+      // draw sky slice darker
+    }
+  }
+
+  // Render enemies as billboards: project each enemy by distance and draw rectangle
+  for(const e of enemies){
+    const dx = e.x - player.x, dy = e.y - player.y;
+    const dist = Math.hypot(dx,dy);
+    const ang = Math.atan2(dy,dx);
+    const angDiff = normalizeAngle(ang - player.angle);
+    // only draw if within half FOV
+    if(Math.abs(angDiff) < FOV/1.5 && dist < MAX_RENDER_DIST){
+      const size = (TILE*200)/Math.max(60, dist); // scale
+      // screen x
+      const screenX = (0.5 + (angDiff / FOV)) * canvas.clientWidth;
+      const screenY = canvas.clientHeight/2 + (dist/100) * 30;
+      // simple occlusion: if there's wall between player and enemy, skip
+      if(!rayCastWall(player.x,player.y,e.x,e.y)){
+        // draw enemy rect
+        ctx.save();
+        ctx.translate(screenX, screenY);
+        // shadow
+        ctx.fillStyle = 'rgba(0,0,0,0.35)';
+        ctx.fillRect(-size/2+6, size/2-6, size-12, 8);
+        // body
+        ctx.fillStyle = e.health > 25 ? e.color : '#a00';
+        ctx.fillRect(-size/2, -size/2, size, size);
+        // health bar
+        ctx.fillStyle = '#333';
+        ctx.fillRect(-size/2, -size/2 - 8, size, 4);
+        ctx.fillStyle = '#2ecc71';
+        ctx.fillRect(-size/2, -size/2 - 8, size * Math.max(0,e.health/50), 4);
+        ctx.restore();
+      }
+    }
+  }
+
+  // Draw player crosshair
+  ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+  ctx.lineWidth = 2;
+  const cx = canvas.clientWidth/2, cy = canvas.clientHeight/2;
+  ctx.beginPath(); ctx.moveTo(cx-10,cy); ctx.lineTo(cx+10,cy); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(cx,cy-10); ctx.lineTo(cx,cy+10); ctx.stroke();
+}
+
+// shade to color helper
+function shadeToColor(s){
+  const r = Math.floor(40 + 120 * s);
+  const g = Math.floor(60 + 120 * s);
+  const b = Math.floor(70 + 120 * s);
+  return `rgb(${r},${g},${b})`;
+}
+
+// ======= Game loop =======
+let last = 0;
+function gameLoop(ts){
+  const dt = ts - (last || ts);
+  last = ts;
+  // movement
+  const moveSpeed = player.walkSpeed * (keys['Shift']? player.sprintMult : 1) * (dt/1000) * (keys['Control']? player.crouchMult : 1);
+  const vx = (keys['KeyW']?1:0) - (keys['KeyS']?1:0);
+  const vy = (keys['KeyD']?1:0) - (keys['KeyA']?1:0);
+  if(vx !== 0 || vy !== 0){
+    // movement relative to player angle
+    const forward = (keys['KeyW']?1:0) - (keys['KeyS']?1:0);
+    const side = (keys['KeyD']?1:0) - (keys['KeyA']?1:0);
+    const ang = player.angle;
+    const mx = Math.cos(ang)*forward - Math.sin(ang)*side;
+    const my = Math.sin(ang)*forward + Math.cos(ang)*side;
+    const mag = Math.hypot(mx,my) || 1;
+    const nx = (mx/mag) * moveSpeed;
+    const ny = (my/mag) * moveSpeed;
+    if(!collideWithWalls(player.x + nx, player.y + ny, player.radius)){
+      player.x += nx; player.y += ny;
+    }
+  }
+
+  // update enemies
+  for(const e of enemies) e.update(dt);
+
+  // render
+  renderScene();
+
+  // UI
+  updateUI();
+
+  // check death
+  if(hp <= 0){
+    hp = 0;
+    // show game over overlay
+    overlayText.innerText = 'You are down — Press R to Restart';
+    if(pointerLocked) document.exitPointerLock?.();
+  }
+
+  requestAnimationFrame(gameLoop);
+}
+
+// input handlers
+document.addEventListener('keydown', (e)=> {
+  keys[e.code] = true;
+  if(e.code === 'KeyE') { interact(); }
+  if(e.code === 'KeyR') { restartGame(); }
+});
+document.addEventListener('keyup', (e)=> { keys[e.code] = false; });
+
+// shoot on mousedown
+document.addEventListener('mousedown', (e)=>{
+  if(!pointerLocked) return;
+  shoot();
+});
+
+// interact: open door if in front
+function interact(){
+  // cast small ray in front
+  const ang = player.angle;
+  const nx = player.x + Math.cos(ang) * 48;
+  const ny = player.y + Math.sin(ang) * 48;
+  const gx = Math.floor(nx / TILE), gy = Math.floor(ny / TILE);
+  if(gx >=0 && gx < MAP_W && gy >=0 && gy < MAP_H){
+    if(MAP[gy][gx] === 2){ MAP[gy][gx] = 3; } // open door
+    else if(MAP[gy][gx] === 3){ MAP[gy][gx] = 2; } // close
+  }
+}
+
+// simple hitscan shoot
+function shoot(){
+  if(ammo <= 0) { overlayText.innerText = 'No ammo! Press R to restart'; setTimeout(()=> { overlayText.innerText = '' }, 900); return; }
+  ammo--;
+  // cast a long ray and damage first enemy hit
+  const ang = player.angle;
+  let dist = 0;
+  const step = 6;
+  let hitEnemy = null;
+  while(dist < MAX_RENDER_DIST){
+    dist += step;
+    const rx = player.x + Math.cos(ang)*dist;
+    const ry = player.y + Math.sin(ang)*dist;
+    // check walls first
+    if(isWallAtWorld(rx,ry)) break;
+    // check enemies near this point
+    for(const e of enemies){
+      const ed = Math.hypot(e.x - rx, e.y - ry);
+      if(ed < 24){
+        hitEnemy = e; break;
+      }
+    }
+    if(hitEnemy) break;
+  }
+  if(hitEnemy){
+    // damage
+    hitEnemy.health -= 30;
+    if(hitEnemy.health <= 0){
+      // remove
+      enemies = enemies.filter(x => x !== hitEnemy);
+      score += 50;
+      enemiesCount--;
+      updateUI();
+    } else {
+      score += 10;
+    }
+  } else {
+    // miss - small noise alert to nearby enemies
+    for(const e of enemies){
+      const d = Math.hypot(player.x - e.x, player.y - e.y);
+      if(d < 220) e.lastSeen = performance.now() - 100; // they will investigate
+    }
+  }
+  // muzzle flash overlay briefly
+  overlayText.innerText = '';
+  // small sound using WebAudio
+  makeShotSound();
+}
+
+// WebAudio shot sound
+let audioCtx = null;
+function ensureAudio(){
+  if(audioCtx) return;
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+}
+function makeShotSound(){
+  ensureAudio();
+  const o = audioCtx.createOscillator();
+  const g = audioCtx.createGain();
+  o.type = 'square';
+  o.frequency.value = 1200;
+  g.gain.value = 0.12;
+  o.connect(g); g.connect(audioCtx.destination);
+  o.start();
+  const now = audioCtx.currentTime;
+  g.gain.exponentialRampToValueAtTime(0.0001, now + 0.12);
+  o.stop(now + 0.14);
+}
+
+// ======= Map -> spawn enemies & minimap =======
+function spawnEnemiesFromMap(){
+  enemies = [];
+  enemiesCount = 0;
+  for(let y=0;y<MAP_H;y++){
+    for(let x=0;x<MAP_W;x++){
+      if(MAP[y][x] === 0 && Math.random() < 0.06){
+        const ex = (x + 0.5) * TILE;
+        const ey = (y + 0.5) * TILE;
+        // avoid spawning on player
+        if(Math.hypot(player.x - ex, player.y - ey) > TILE*2){
+          const enem = new Enemy(ex, ey);
+          enem.color = ['#f97316', '#06b6d4', '#fde047'][Math.floor(Math.random()*3)];
+          enemies.push(enem);
+          enemiesCount++;
+        }
+      }
+    }
+  }
+}
+
+// minimap draw
+function drawMinimap(){
+  const mmw = minimapDiv.clientWidth, mmh = minimapDiv.clientHeight;
+  // create canvas inside minimapDiv
+  minimapDiv.innerHTML = '';
+  const mm = document.createElement('canvas');
+  mm.width = mmw; mm.height = mmh;
+  minimapDiv.appendChild(mm);
+  const mCtx = mm.getContext('2d');
+  // draw background
+  mCtx.fillStyle = '#03121a';
+  mCtx.fillRect(0,0,mmw,mmh);
+  // scale map to minimap
+  const scale = Math.min(mmw / (MAP_W * TILE), mmh / (MAP_H * TILE));
+  const offsX = 4, offsY = 4;
+  // draw grid
+  for(let y=0;y<MAP_H;y++){
+    for(let x=0;x<MAP_W;x++){
+      const v = MAP[y][x];
+      const rx = x * TILE * scale + offsX, ry = y * TILE * scale + offsY;
+      if(v === 1) { mCtx.fillStyle = '#888'; mCtx.fillRect(rx,ry,TILE*scale,TILE*scale); }
+      else if(v === 2){ mCtx.fillStyle = '#b8860b'; mCtx.fillRect(rx,ry,TILE*scale,TILE*scale); }
+      else if(v === 3){ mCtx.fillStyle = '#27496d'; mCtx.fillRect(rx,ry,TILE*scale,TILE*scale); }
+      else { mCtx.fillStyle = '#062028'; mCtx.fillRect(rx,ry,TILE*scale,TILE*scale); }
+    }
+  }
+  // draw enemies
+  for(const e of enemies){
+    const gx = (e.x / TILE) * scale + offsX;
+    const gy = (e.y / TILE) * scale + offsY;
+    mCtx.fillStyle = e.health>25 ? '#ff6b6b':'#a00';
+    mCtx.beginPath(); mCtx.arc(gx,gy,4,0,Math.PI*2); mCtx.fill();
+  }
+  // draw player
+  const px = (player.x / TILE) * scale + offsX;
+  const py = (player.y / TILE) * scale + offsY;
+  mCtx.fillStyle = '#06b6d4';
+  mCtx.beginPath(); mCtx.arc(px,py,5,0,Math.PI*2); mCtx.fill();
+  // direction line
+  mCtx.strokeStyle = '#9fe6ff';
+  mCtx.beginPath(); mCtx.moveTo(px,py);
+  mCtx.lineTo(px + Math.cos(player.angle)*10, py + Math.sin(player.angle)*10);
+  mCtx.stroke();
+}
+
+// restart game
+function restartGame(){
+  // reset player, hp, ammo, score
+  player.x = TILE * 2.5; player.y = TILE * 7.5; player.angle = -Math.PI/2 + 0.2;
+  hp = 100; ammo = 30; score = 0; enemiesCount = 0; overlayText.innerText = '';
+  spawnEnemiesFromMap();
+  drawMinimap();
+  updateUI();
+}
+
+// initial spawn + start
+spawnEnemiesFromMap();
+drawMinimap();
+updateUI();
+resize();
+requestAnimationFrame(gameLoop);
+
+// start/pause buttons
+document.getElementById('btnStart').addEventListener('click', ()=> {
+  overlayText.style.display = 'none';
+  if(!pointerLocked) canvas.requestPointerLock?.();
+});
+document.getElementById('btnRestart').addEventListener('click', ()=> restartGame());
+
+// small periodic tasks: minimap update, UI
+setInterval(()=> {
+  drawMinimap();
+  updateUI();
+}, 800);
+
+// helper: check collisions for movement used earlier
+
+// Final notes: this is a lightweight demo — expand by adding sounds, better sprites, levels
+</script>
+</body>
+</html>
